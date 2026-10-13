@@ -476,12 +476,11 @@ with tab3:
 with tab4:
     st.subheader("SoundScape: the same equations, pointed at my own city and dialect")
     st.markdown(
-        "Tabs 1-3 are a **simulation** - sliders control synthetic birds in a synthetic forest. "
-        "This tab is different: **no sliders, no simulation.** These are real recordings of "
-        "Shanghainese (上海话), one fixed phrase said by two speakers, captured at 4 actual Shanghai "
-        "locations. The same chain from the paper - received level, effective noise, SNR, logistic "
-        "communication probability (Eq. 6-9) - is computed directly from the measured audio, not "
-        "assumed."
+        "The first three tabs are simulations: sliders control synthetic birds in a synthetic "
+        "forest. This one uses real recordings instead, one fixed phrase said by two speakers "
+        "and captured at four actual Shanghai locations. I ran the same chain from the paper "
+        "(received level, effective noise, SNR, logistic communication probability, Eq. 6-9) "
+        "directly on the measured audio instead of assuming it."
     )
 
     SS_LOCATIONS = ["公园（安静）", "静安寺", "肇嘉浜路", "美罗城1楼"]
@@ -536,7 +535,14 @@ with tab4:
             "above the 6dB line) and drops below it at all three real-noise locations - consistent "
             "across both speakers and both phrases. There isn't a clean low-vs-high-frequency pattern "
             "in this dataset, so the write-up doesn't claim one; the location-to-location drop is the "
-            "real, defensible finding."
+            "real, defensible finding.\n\n"
+            "**Next steps:** the real gap is that 6dB threshold - it's borrowed from Pioneer's birds, "
+            "not measured from actual Shanghainese comprehension. The fix would be a small perceptual "
+            "study: play the same recordings back to native speakers at controlled SNR levels and ask "
+            "them to transcribe what they heard, then fit a real intelligibility threshold instead of "
+            "reusing one from a different species. I'd also want more than 2 speakers and 2 phrases - "
+            "16 clips is enough to see the location-to-location drop, but not enough to trust the "
+            "missing frequency pattern as a real null result rather than just low statistical power."
         )
 
 st.divider()
