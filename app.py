@@ -247,103 +247,50 @@ def noise_help(label_prefix="Roughly"):
     )
 
 
-def plain_p_sentence(p):
-    pct = int(round(p * 100))
-    if p >= 0.8:
-        verdict = "very likely to hear each other clearly"
-    elif p >= 0.5:
-        verdict = "more likely than not to get the message across"
-    elif p >= 0.2:
-        verdict = "unlikely to communicate reliably"
-    else:
-        verdict = "essentially unable to hear each other"
-    return f"**In plain terms:** at these settings, the two birds are **{verdict}** - about a **{pct}% chance** the call is heard and understood."
+@st.cache_data(show_spinner=False)
+def noise_sweep(count, level, frequency, density, repeats):
+    levels = np.arange(20, 61, 2)
+    results = []
+    for idx, noise in enumerate(levels):
+        samples = []
+        for k in range(repeats):
+            rng = np.random.default_rng(1000 + idx * 100 + k)
+            graph, _, probability = build_network(count, level, frequency, density, noise, 0, rng)
+            samples.append((largest_connected_component_fraction(graph),
+                            alarm_coverage_avg(graph, probability, rng, n_runs=5)))
+        results.append(np.mean(samples, axis=0))
+    return levels, np.array(results).T
 
 
-def plain_lcc_sentence(lcc, n_edges):
-    pct = int(round(lcc * 100))
-    if lcc >= 0.9:
-        verdict = "the whole flock is basically one connected group"
-    elif lcc >= 0.5:
-        verdict = "the flock is still mostly connected, but starting to split apart"
-    else:
-        verdict = "the flock has broken into small, disconnected pockets"
-    return f"**In plain terms:** right now {verdict} - about **{pct}% of the birds** can (directly or indirectly) reach each other, through {n_edges} working call-connections."
-
-
-def plain_coverage_sentence(coverage):
-    pct = int(round(coverage * 100))
-    if coverage >= 0.8:
-        verdict = "almost the whole flock would hear it in time"
-    elif coverage >= 0.4:
-        verdict = "less than half the flock would actually get the warning"
-    else:
-        verdict = "hardly anyone would hear the warning in time"
-    return f"**In plain terms:** if a predator showed up right now, {verdict} - about **{pct}% of birds warned**."
-
-
-st.set_page_config(page_title="Acoustic Information Flow Simulator", layout="wide")
-
-# Make the tabs read as clearly clickable (bigger, bolder, visible active state)
-# and give primary-action buttons a strong, obviously-interactive style.
-st.markdown(
-    """
-    <style>
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 4px;
-    }
-    .stTabs [data-baseweb="tab"] {
-        font-size: 17px;
-        font-weight: 600;
-        padding: 14px 22px;
-        border-radius: 8px 8px 0 0;
-        background-color: rgba(255,255,255,0.04);
-        margin-right: 2px;
-    }
-    .stTabs [aria-selected="true"] {
-        background-color: rgba(255,75,75,0.18) !important;
-        border-bottom: 4px solid #ff4b4b !important;
-    }
-    .stButton button[kind="primary"] {
-        font-size: 16px;
-        font-weight: 700;
-        padding: 10px 24px;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
+st.set_page_config(page_title="Mike Chen | Computational acoustics", layout="wide")
 st.title("Computational physics of acoustic communication")
-st.caption("Mike Chen · Interactive companion to Acoustic Information Flow and Critical Transitions in Ecological Communication Networks")
+st.caption("Mike Chen  /  Pioneer research and subsequent projects")
 st.markdown(
-    "How does a change in sound level turn into a sudden loss of communication across a flock? "
-    "My Pioneer model connects the physics of sound propagation to the probability that one bird hears another. "
-    "Explore a single call, follow a warning through the flock, or find the noise level where the network breaks apart."
+    "In my Pioneer research, I modeled how a single bird’s call passes through a forest. "
+    "As background noise rose, a small change in what individual birds could hear sometimes divided "
+    "a connected flock into isolated groups."
 )
 st.markdown(
-    "**SoundScape** applies the model to Shanghainese speech in recorded city noise. "
-    "**Quiet Screen** adds a wave simulation to ask whether scattering traffic noise could help a warning spread."
+    "The first three tabs follow a warning from **two birds** to a **flock**. "
+    "**SoundScape** applies the same model to recordings of Shanghainese. "
+    "**Quiet Screen** tests a proposed way to reduce traffic noise near bird habitats."
 )
-
 tab1, tab2, tab3, tab4, tab5 = st.tabs([
-    "🔊 Two birds", "🌳 Flock warnings", "📉 Tipping point",
-    "🗣️ SoundScape", "🎋 Quiet Screen",
+    "Two birds", "Flock warnings", "Tipping point", "SoundScape", "Quiet Screen",
 ])
 
-# ---- Tab 1: single-link calculator (Eq. 1-9) ----
 with tab1:
-    st.subheader("One bird calls. Does the other one hear it?")
-    st.caption("Drag the sliders below to change how loud the call is, how far apart the birds are, how thick the forest is, and how noisy it is.")
+    st.subheader("A single call across a forest")
+    st.write("A call fades as it travels. The model compares the sound reaching the second bird with the noise around it.")
     col_controls, col_output = st.columns([1, 2])
 
     with col_controls:
-        sl = st.slider("How loud is the call? (dB)", 40, 100, 75, help=noise_help())
-        r = st.slider("How far apart are the birds? (m)", 1, 200, 60)
+        sl = st.slider("Call level at 1 m (dB)", 40, 100, 75, help=noise_help())
+        r = st.slider("Distance between birds (m)", 1, 200, 60)
         freq = st.radio("Pitch of the call", [1500, 5000], format_func=lambda f: "Lower-pitched (1500 Hz)" if f == 1500 else "Higher-pitched (5000 Hz)")
-        density = st.slider("How thick is the forest?", 0.0, 1.0, 0.40, 0.05, format="%.2f", help="0 = open field, 1 = dense forest")
+        density = st.slider("Forest density", 0.0, 1.0, 0.40, 0.05, format="%.2f", help="0 = open field, 1 = dense forest")
         n_bg = st.slider("Natural background noise (dB)", 0, 60, 30, help=noise_help())
-        n_anth = st.slider("Extra noise - traffic, construction, etc. (dB)", 0, 60, 0, help=noise_help())
+        n_anth = st.slider("Human activity noise (dB)", 0, 60, 0, help=noise_help())
 
     lad_val = 1.5 * density  # mean LAD scaled by density, for the single-link view
     sph = spherical_spreading(np.array([r]))[0]
@@ -356,191 +303,127 @@ with tab1:
     p_comm = communication_probability(snr_val)
 
     with col_output:
-        st.markdown(plain_p_sentence(p_comm))
+        relation = "above" if snr_val >= 0 else "below"
+        st.markdown(f"At **{r} m**, the call is **{abs(snr_val):.1f} dB {relation}** the background noise. "
+                    f"The model gives it a **{p_comm:.0%}** chance of being heard.")
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Signal strength", f"{rl:.1f} dB", help="How loud the call is by the time it reaches the other bird")
         c2.metric("Background noise", f"{n_eff:.1f} dB", help="Natural + extra noise combined")
-        c3.metric("Signal vs. noise", f"{snr_val:.1f} dB", delta=f"{snr_val - SNR_TH:+.1f} vs. the point where hearing it becomes reliable")
-        c4.metric("Chance they hear it", f"{int(round(p_comm*100))}%")
+        c3.metric("Signal vs. noise", f"{snr_val:.1f} dB", delta=f"{snr_val - SNR_TH:+.1f} dB vs. midpoint")
+        c4.metric("Hearing probability", f"{int(round(p_comm*100))}%")
 
         fig, ax = plt.subplots(figsize=(6, 3.2))
         ax.bar(["Distance", "Air", "Ground", "Trees & leaves"], [sph, atm, grd, veg], color=["#4C72B0", "#DD8452", "#55A868", "#C44E52"])
         ax.set_ylabel("Sound lost (dB)")
-        ax.set_title("What's eating the signal, and how much")
+        ax.set_title("Sound loss along the path")
         st.pyplot(fig)
+        plt.close(fig)
 
         snr_range = np.linspace(-15, 20, 200)
         p_range = communication_probability(snr_range)
         fig2, ax2 = plt.subplots(figsize=(6, 3.2))
         ax2.plot(snr_range, p_range, label="Chance of being heard")
-        ax2.axvline(SNR_TH, color="gray", linestyle="--", label="Point where it becomes reliable")
+        ax2.axvline(SNR_TH, color="gray", linestyle="--", label="50% probability")
         ax2.scatter([snr_val], [p_comm], color="red", zorder=5, label="Your current setting")
         ax2.set_xlabel("Signal vs. noise (dB) - higher is clearer")
         ax2.set_ylabel("Chance the call is heard")
         ax2.legend()
         st.pyplot(fig2)
+        plt.close(fig2)
 
-        with st.expander("🔬 Show the science (equations, exact from the paper)"):
-            st.markdown(
-                "Sound loses strength four ways on its way from one bird to another: it spreads out "
-                "geometrically (Eq. 1), the air itself absorbs some of it (Eq. 2, ISO 9613-1), the "
-                "ground reflects and interferes with it (Eq. 3, ISO 9613-2), and vegetation scatters "
-                "and absorbs it (Eq. 4, Watanabe-Yamada model, capped by Fricke's 1984 empirical "
-                "measurements so the model doesn't overestimate in very dense forest). What's left "
-                "over, compared against the background noise, gives the signal-to-noise ratio (SNR, "
-                "Eq. 8), which is mapped onto a 0-100% chance of successful communication through a "
-                "logistic curve (Eq. 9) - not a hard cutoff, because real hearing is probabilistic, "
-                "not all-or-nothing."
-            )
+        with st.expander("Sound propagation and hearing probability"):
+            st.write("The model accounts for spreading, air absorption, ground effects and vegetation. "
+                     "An empirical cap limits the loss attributed to foliage over long distances. "
+                     "In equations 8–9 of the paper, a call 6 dB above background has a 50% chance of being heard. "
+                     "This midpoint is a modeling assumption. Individual birds may respond differently.")
 
-# ---- Tab 2: network simulation + alarm propagation (Sec 3.3-3.4) ----
 with tab2:
-    st.subheader("A whole flock, scattered through a forest - does a warning reach everyone?")
-    st.caption("This spreads 40 (or however many) birds across a patch of forest, works out who can hear whom, then lets one bird spot a predator and watch whether the warning actually spreads.")
+    st.subheader("How a warning spreads")
+    st.write("Each dot represents a bird. A line joins a pair when the estimated chance of hearing a call reaches 50%. "
+             "A warning can travel along several links, but any individual call can go unheard.")
     col_controls2, col_output2 = st.columns([1, 2])
 
     with col_controls2:
         n_birds = st.slider("Number of birds", 10, 60, 40)
-        sl2 = st.slider("How loud is the call? (dB)", 40, 100, 75, key="sl2", help=noise_help())
+        sl2 = st.slider("Call level at 1 m (dB)", 40, 100, 75, key="sl2", help=noise_help())
         freq2 = st.radio("Pitch of the call", [1500, 5000], format_func=lambda f: "Lower-pitched (1500 Hz)" if f == 1500 else "Higher-pitched (5000 Hz)", key="freq2")
-        density2 = st.slider("How thick is the forest?", 0.0, 1.0, 0.40, 0.05, key="density2", help="0 = open field, 1 = dense forest")
+        density2 = st.slider("Forest density", 0.0, 1.0, 0.40, 0.05, key="density2", help="0 = open field, 1 = dense forest")
         n_bg2 = st.slider("Background noise (dB)", 0, 60, 30, key="nbg2", help=noise_help())
-        n_anth2 = st.slider("Extra noise - traffic, construction, etc. (dB)", 0, 60, 0, key="nanth2", help=noise_help())
-        seed = st.number_input("Random seed (change this to reshuffle the birds)", value=42, step=1)
-        run_button = st.button("🚨 Set off an alarm and watch it spread", type="primary", use_container_width=True)
-        st.caption("👆 Click the button above to run the simulation with your current settings.")
-
+        n_anth2 = st.slider("Human activity noise (dB)", 0, 60, 0, key="nanth2", help=noise_help())
+        seed = st.number_input("Flock layout and trial seed", min_value=0, value=42, step=1,
+                               help="A different seed creates a new layout and warning trial.")
     rng2 = np.random.default_rng(int(seed))
     g, pos, prob_matrix = build_network(n_birds, sl2, freq2, density2, n_bg2, n_anth2, rng2)
     lcc = largest_connected_component_fraction(g)
 
     with col_output2:
-        st.markdown(plain_lcc_sentence(lcc, g.number_of_edges()))
+        coverage, history = run_alarm_propagation(g, prob_matrix, np.random.default_rng(int(seed) + 1))
+        st.markdown(f"**{len(history[-1])} of {n_birds} birds** received the warning in this trial, including the first bird.")
         c1, c2, c3 = st.columns(3)
-        c1.metric("Working call-connections", g.number_of_edges())
-        c2.metric("Largest group", f"{int(round(lcc*100))}%")
-
-        coverage = None
-        history = None
-        if run_button:
-            rng3 = np.random.default_rng(int(seed) + 1)
-            coverage, history = run_alarm_propagation(g, prob_matrix, rng3)
-            c3.metric("Warning reach", f"{int(round(coverage*100))}%")
-
-        if history:
-            st.markdown(plain_coverage_sentence(coverage))
+        c1.metric("Links between birds", g.number_of_edges())
+        c2.metric("Largest group", f"{lcc:.0%}")
+        c3.metric("Warning reach", f"{coverage:.0%}")
 
         fig3, ax3 = plt.subplots(figsize=(6, 6))
         for (i, j) in g.edges():
             ax3.plot([pos[i, 0], pos[j, 0]], [pos[i, 1], pos[j, 1]], color="lightgray", linewidth=0.6, zorder=1)
-        if history:
-            informed_final = history[-1]
-            colors = ["red" if k in informed_final else "steelblue" for k in range(n_birds)]
-        else:
-            colors = "steelblue"
-        ax3.scatter(pos[:, 0], pos[:, 1], c=colors, s=40, zorder=2)
+        ax3.scatter(pos[:, 0], pos[:, 1], c=["#007560" if k in history[-1] else "#93a4b5"
+                     for k in range(n_birds)], s=55, zorder=2)
+        source = next(iter(history[0]))
+        ax3.scatter(*pos[source], marker="*", c="#ffb945", edgecolor="#28465c", s=220, zorder=3)
+        ax3.set_xlabel("Distance (m)")
+        ax3.set_ylabel("Distance (m)")
         ax3.set_xlim(0, HABITAT_SIZE)
         ax3.set_ylim(0, HABITAT_SIZE)
-        ax3.set_title("Red = warned in time" if history else "Gray lines = who can hear whom")
-        ax3.set_aspect("equal")
+        ax3.set_title("Star = first bird     Green = warned     Gray = unreached", fontsize=10)
         st.pyplot(fig3)
+        plt.close(fig3)
+        with st.expander("Network assumptions"):
+            st.write("The largest group includes birds connected directly or through others. "
+                     "The alarm starts at one randomly selected bird and spreads for up to 30 steps. "
+                     "The warning can reach fewer birds than the size of the largest group if calls fail "
+                     "or if the first bird belongs to a smaller group.")
 
-        with st.expander("🔬 Show the science"):
-            st.markdown(
-                "Every pair of birds gets a real call-probability computed from the same physics as "
-                "Tab 1. Two birds are considered \"connected\" once that probability crosses 50% "
-                "(Sec 3.3). The metric that matters most here is the **Largest Connected Component "
-                "(LCC)** - the fraction of the flock that's reachable, directly or through "
-                "relayed calls, from any other bird (Eq. 4.1). A predator warning then spreads "
-                "hop-by-hop from one random bird, succeeding at each hop with that pair's actual "
-                "call probability, for up to 30 steps (Sec 3.4) - which is why the % warned is "
-                "usually a bit lower than the % connected: a technically-reachable path can still "
-                "fail in practice if any hop along it doesn't succeed in time."
-            )
-
-# ---- Tab 3: critical transition sweep (Sec 4, 5.2) ----
 with tab3:
-    st.subheader("Turn up the noise slowly. Where's the tipping point?")
-    st.markdown(
-        "You might expect a flock's ability to communicate to fade out gradually as it gets "
-        "noisier. **It doesn't.** It holds up fine for a while - then falls off a cliff over "
-        "just a few decibels. This tab finds that cliff edge for you."
-    )
-    st.caption(
-        "This runs many simulations at each noise level and averages them, using fewer repeats "
-        "than the paper's formal 50-per-point design so it stays responsive here - treat the exact "
-        "curve as illustrative, not a reproduction of the paper's published confidence intervals."
-    )
-    col_controls3, _ = st.columns([1, 2])
+    st.subheader("When a flock loses contact")
+    st.write("The two curves measure different things. One tracks the largest group that could exchange calls. "
+             "The other tracks how many birds actually receive a warning in the simulation.")
+    col_controls3, sweep_output = st.columns([1, 2])
     with col_controls3:
         n_birds3 = st.slider("Number of birds", 10, 60, 40, key="n3")
-        sl3 = st.slider("How loud is the call? (dB)", 40, 100, 75, key="sl3", help=noise_help())
+        sl3 = st.slider("Call level at 1 m (dB)", 40, 100, 75, key="sl3", help=noise_help())
         freq3 = st.radio("Pitch of the call", [1500, 5000], format_func=lambda f: "Lower-pitched (1500 Hz)" if f == 1500 else "Higher-pitched (5000 Hz)", key="freq3")
-        density3 = st.slider("How thick is the forest?", 0.0, 1.0, 0.40, 0.05, key="density3", help="0 = open field, 1 = dense forest")
-        n_realizations = st.slider("How many simulations to average per noise level", 3, 30, 10, help="Higher = smoother, more reliable curve, but slower")
-        sweep_button = st.button("📈 Find the tipping point", type="primary", use_container_width=True)
-        st.caption("👆 Click the button above to run the sweep across noise levels.")
-
-    if sweep_button:
-        noise_levels = np.arange(20, 61, 2)
-        lcc_means, coverage_means = [], []
-        progress = st.progress(0)
-        for idx, n_level in enumerate(noise_levels):
-            lccs, coverages = [], []
-            for k in range(n_realizations):
-                rng_k = np.random.default_rng(1000 + idx * 100 + k)
-                g_k, _, prob_k = build_network(n_birds3, sl3, freq3, density3, n_level, 0, rng_k)
-                lccs.append(largest_connected_component_fraction(g_k))
-                coverages.append(alarm_coverage_avg(g_k, prob_k, rng_k, n_runs=5))
-            lcc_means.append(np.mean(lccs))
-            coverage_means.append(np.mean(coverages))
-            progress.progress((idx + 1) / len(noise_levels))
-
-        lcc_arr, cov_arr = np.array(lcc_means), np.array(coverage_means)
-        below_half = np.where(lcc_arr <= 0.5)[0]
-        tipping_point = noise_levels[below_half[0]] if len(below_half) else None
-
-        if tipping_point is not None:
-            st.markdown(
-                f"**In plain terms:** communication holds up fine until roughly **{tipping_point} dB** "
-                "of background noise - then collapses quickly. Below that point, most of the flock "
-                "stays in touch; above it, the flock rapidly falls apart into disconnected pockets."
-            )
-
+        density3 = st.slider("Forest density", 0.0, 1.0, 0.40, 0.05, key="density3", help="0 = open field, 1 = dense forest")
+        n_realizations = st.slider("Flocks per noise level", 3, 30, 10, help="Higher = smoother, more reliable curve, but slower")
+    with sweep_output:
+        with st.spinner("Comparing 21 noise levels…"):
+            noise_levels, (lcc_arr, cov_arr) = noise_sweep(n_birds3, sl3, freq3, density3, n_realizations)
+        crossings = np.flatnonzero(lcc_arr <= .5)
+        if not len(crossings):
+            st.write("The largest group averaged more than half the flock throughout the tested range.")
+        elif crossings[0] == 0:
+            st.write("Even at the lowest noise level tested, the largest group averaged half the flock or less.")
+        else:
+            st.markdown(f"At **{noise_levels[crossings[0]]} dB**, the largest group first averaged half the flock or less.")
         fig4, ax4 = plt.subplots(figsize=(7, 4))
-        ax4.plot(noise_levels, lcc_means, "o-", label="% of flock still connected")
-        ax4.plot(noise_levels, coverage_means, "s-", label="% warned if a predator appears")
-        ax4.axvline(42, color="gray", linestyle="--", label="This paper's own headline result:\n~42 dB tipping point\n(75dB calls, medium forest)")
-        ax4.set_xlabel("Background noise (dB) - quiet library on the left, traffic/lawnmower on the right")
-        ax4.set_ylabel("Fraction of the flock")
-        ax4.legend()
+        ax4.plot(noise_levels, lcc_arr*100, "o-", color="#315976", label="Largest connected group")
+        ax4.plot(noise_levels, cov_arr*100, "s-", color="#b64a21", label="Warning reach")
+        ax4.axhline(50, color="gray", linestyle=":", linewidth=1)
+        ax4.set(xlabel="Background noise (dB)", ylabel="Share of flock (%)", ylim=(-3,104))
+        ax4.legend(fontsize=9)
         st.pyplot(fig4)
+        plt.close(fig4)
+        st.caption(f"Each point averages {n_realizations} simulated flocks, with five warning trials per flock.")
+        with st.expander("How to interpret the midpoint"):
+            st.write("This display checks noise levels 2 dB apart and reports the first sampled level at or below 50% connectivity. "
+                     "The paper used curve fitting and repeated sampling to estimate the transition. "
+                     "This faster calculation uses simplified vegetation and fewer trials, so its midpoint can differ.")
 
-        with st.expander("🔬 Show the science"):
-            st.markdown(
-                "Because real flocks are finite, this isn't a mathematically sharp cutoff - it's "
-                "identified by fitting a four-parameter sigmoid curve to the data and bootstrap-"
-                "resampling 2,000 times to get a confidence interval on the threshold (Sec 4.4), "
-                "the same method used in the original paper to declare a transition \"robust\" "
-                "(Sec 4.5: R² > 0.996, narrow confidence interval, and structural/functional "
-                "thresholds agreeing with each other). Compare the collapse point above to the "
-                "paper's own finding: the \"% warned\" curve consistently collapses 1.2-1.6 dB "
-                "*before* the \"% connected\" curve across all six of the paper's formal "
-                "configurations (Sec 5.4) - meaning a flock can look technically still-connected "
-                "on paper while actually failing to warn each other in a real emergency."
-            )
-
-# ---- Tab 4: SoundScape -- same model, real human-speech field data ----
 with tab4:
-    st.subheader("SoundScape: the same equations, pointed at my own city and dialect")
-    st.markdown(
-        "The first three tabs are simulations: sliders control synthetic birds in a synthetic "
-        "forest. This one uses real recordings instead, one fixed phrase said by two speakers "
-        "and captured at four actual Shanghai locations. I ran the same chain from the paper "
-        "(received level, effective noise, SNR, logistic communication probability, Eq. 6-9) "
-        "directly on the measured audio instead of assuming it."
-    )
-
+    st.subheader("SoundScape · Shanghainese in city noise")
+    st.write("I applied the signal-to-noise model from my Pioneer paper to my own dialect. "
+             "Two speakers recorded two phrases at four Shanghai locations, giving 16 recordings. "
+             "For both speakers and both phrases, speech stood out most clearly above the background in the park.")
     SS_LOCATIONS = ["公园（安静）", "静安寺", "肇嘉浜路", "美罗城1楼"]
     SS_LOCATION_LABELS = {
         "公园（安静）": "Quiet park (baseline)",
@@ -548,7 +431,7 @@ with tab4:
         "肇嘉浜路": "Zhaojiabang Rd (street)",
         "美罗城1楼": "Metro City, 1F",
     }
-    ASSETS = "soundscape_assets/"
+    ASSETS = str(Path(__file__).parent / "soundscape_assets") + "/"
 
     col_s, col_p = st.columns(2)
     with col_s:
@@ -558,50 +441,28 @@ with tab4:
 
     speaker_label = "Speaker 1 (male)" if ss_speaker == "男" else "Speaker 2 (female)"
     st.markdown(f"#### Across all 4 locations - {speaker_label}, Phrase {ss_phrase}")
-    st.image(f"{ASSETS}crosslocation_{ss_speaker}{ss_phrase}_summary.png", use_container_width=True)
-    st.caption(
-        "Gray dashed line = Pioneer's own 6dB threshold, carried over from the bird-communication "
-        "paper (see the honesty note below). Every point here is measured from a real recording, "
-        "not simulated."
-    )
-
-    st.markdown("#### Look inside one recording")
+    st.image(f"{ASSETS}crosslocation_{ss_speaker}{ss_phrase}_summary.png")
+    st.caption("The dashed line marks the bird model’s 6 dB reference. The recordings measure sound levels. "
+               "A listener study would be needed to establish which words people understood.")
+    st.markdown("#### Individual recording")
     ss_location = st.selectbox("Location", SS_LOCATIONS, format_func=lambda l: SS_LOCATION_LABELS[l])
     ss_label = f"{ss_location}_{ss_speaker}{ss_phrase}"
 
     col_terrain, col_snr = st.columns(2)
     with col_terrain:
-        st.markdown("**Spectrogram terrain** - the recording itself")
-        st.image(f"{ASSETS}{ss_label}_terrain_preview.png", use_container_width=True)
+        st.markdown("**Sound intensity over time and frequency**")
+        st.image(f"{ASSETS}{ss_label}_terrain_preview.png")
     with col_snr:
-        st.markdown("**SNR & communication probability, by frequency**")
-        st.image(f"{ASSETS}{ss_label}_snr_probability.png", use_container_width=True)
+        st.markdown("**Signal-to-noise ratio and modeled probability**")
+        st.image(f"{ASSETS}{ss_label}_snr_probability.png")
 
-    with st.expander("🔬 Show the science - and what's different about this tab"):
-        st.markdown(
-            "**How the SNR is measured:** each clip is one continuous recording - a few seconds of "
-            "silence, then the spoken phrase - so the noise floor and the real speech level come from "
-            "the *same* file, same mic, same gain, same distance. That's what makes the comparison "
-            "physically real instead of an artifact of how two separate files were normalized.\n\n"
-            "**Honesty note (same caveat as the paper's own 6.4):** the 6dB threshold and the logistic "
-            "steepness constant (k=0.8) are Pioneer's fitted bird-communication parameters. They're "
-            "reused here as a reasonable first-pass assumption for human speech - **not** independently "
-            "validated for Shanghainese intelligibility. The honest claim is: *using Pioneer's own "
-            "framework, these are the measured SNR values at 4 real Shanghai locations* - not a "
-            "calibrated claim about the true intelligibility threshold for this dialect.\n\n"
-            "**What the data actually shows:** intelligibility holds up in the quiet park (mostly "
-            "above the 6dB line) and drops below it at all three real-noise locations - consistent "
-            "across both speakers and both phrases. There isn't a clean low-vs-high-frequency pattern "
-            "in this dataset, so the write-up doesn't claim one; the location-to-location drop is the "
-            "real, defensible finding.\n\n"
-            "**Next steps:** the real gap is that 6dB threshold - it's borrowed from Pioneer's birds, "
-            "not measured from actual Shanghainese comprehension. The fix would be a small perceptual "
-            "study: play the same recordings back to native speakers at controlled SNR levels and ask "
-            "them to transcribe what they heard, then fit a real intelligibility threshold instead of "
-            "reusing one from a different species. I'd also want more than 2 speakers and 2 phrases - "
-            "16 clips is enough to see the location-to-location drop, but not enough to trust the "
-            "missing frequency pattern as a real null result rather than just low statistical power."
-        )
+    with st.expander("Recording method and limitations"):
+        st.write("Each clip includes a background interval and the spoken phrase. Comparing them within the same clip "
+                 "reduces the effect of differences in microphone gain. The signal-to-noise ratio comes from the recordings. "
+                 "The probability curve uses the bird model’s parameters and has yet to be calibrated for Shanghainese.")
+        st.write("A follow-up study could ask native speakers to transcribe phrases at different noise levels "
+                 "and compare their responses with the model’s predictions.")
+
 
 def screen_comparison(before, after, cut, frequency, rows, random_layout):
     """Schematic geometry. Only the bars and printed numbers encode predictions."""
@@ -659,33 +520,39 @@ def screen_comparison(before, after, cut, frequency, rows, random_layout):
 # ---- Tab 5: quiet screen (extension of the paper) ----
 with tab5:
     st.subheader("Quiet Screen · Modeling wave scattering")
-    st.caption("Computational physics study · Simulated predictions · Physical validation proposed")
-    st.markdown("**Can a bird’s warning travel farther if the road sounds quieter?** "
-                "A sonic crystal is a repeating pattern of poles. At certain frequencies, sound waves reflected by "
-                "successive rows reinforce each other. Less traffic noise reaches the birds, so their calls can be easier to hear.")
+    st.markdown("Road noise can mask a bird’s warning. The proposed screen places rows of bamboo poles between the road "
+                "and the birds. At certain frequencies, reflections from the rows reinforce one another, so less traffic noise "
+                "reaches the flock. This repeating arrangement is called a **sonic crystal**.")
+    st.caption("Simulation only. The proposed bamboo screen has yet to be tested physically.")
     comparison = st.container()
-    with st.expander("How the wave simulation works"):
-        st.write("The Pioneer paper assumed a direct sound path. Here a wave simulation estimates transmission through the poles. "
-                 "The flock model accounts for sound bending over the top, then recalculates the signal-to-noise ratio at each bird.")
-        st.markdown(
-            "The finite-difference time-domain method updates air velocity and pressure on a grid at successive time steps. "
-            "A virtual microphone behind the array records the transmitted pulse. Comparing its spectrum with a no-screen run "
-            "gives the reduction in each frequency band. The app reads these precomputed curves and runs the flock model when you change the settings."
-        )
-        st.latex(r"f_{\mathrm{B}} \approx \frac{c}{2a}")
-        st.write("For head-on sound at 343 m/s, a centre spacing of 11.5 cm gives a first estimate of 1,490 Hz. "
-                 "The predicted attenuation depends on the full wave simulation. The spacing slider also scales cylinder diameter.")
-    st.info("Try four rows at 11.5 cm and a 1,500 Hz call. Switch to the random layout. "
-            "How much does the pattern change the share of birds reached by a warning?")
+    with st.expander("Reference results · Comparing layouts"):
+        st.markdown("""| Layout | Share of the flock warned |
+|---|---:|
+| No screen | 10% |
+| Random poles | 29% |
+| Four evenly spaced rows | 82% |""")
+        st.write("These fixed results compare the same 30 simulated flocks of 40 birds at 1,500 Hz. "
+                 "The regular and random designs use the same number of poles per equivalent area. "
+                 "The difference suggests that the pattern matters, even when the amount of material is unchanged.")
+        st.caption("Reference settings · 11.5 cm spacing · 2.5 m height · 50 dB traffic in the call band · forest density 0.40")
+    st.markdown("#### Interactive model")
+    col_controls5, col_output5 = st.columns([1, 2])
     col_controls5, col_output5 = st.columns([1, 2])
     with col_controls5:
-        freq5 = st.radio("Pitch of the call to protect", [1500, 5000], format_func=lambda f: "Lower-pitched (1500 Hz)" if f == 1500 else "Higher-pitched (5000 Hz)", key="freq5")
+        freq5 = st.radio("Target frequency", [1500, 5000], format_func=lambda f: "Lower-pitched (1500 Hz)" if f == 1500 else "Higher-pitched (5000 Hz)", key="freq5")
         layout5 = st.radio("Pole layout", ["Evenly spaced", "Random (comparison)"], key="layout5")
-        rows5 = st.select_slider("Rows of poles", [2, 3, 4, 6], value=4, key="rows5", disabled=layout5 != "Evenly spaced")
-        spacing5 = st.slider("Pole spacing, centre to centre (cm)", 2.5, 20.0, 11.5, 0.5, key="spacing5")
+        if layout5 == "Evenly spaced":
+            rows5 = st.select_slider("Rows of poles", [2, 3, 4, 6], value=4, key="rows5")
+        else:
+            rows5 = 4
+        # Keep the full one-third-octave band within the precomputed frequency range.
+        valid = [i / 2 for i in range(5, 41) if cut_through(freq5, i / 200, "regular_4") is not None]
+        spacing5 = st.slider("Pole spacing (cm)" if layout5 == "Evenly spaced" else "Equivalent spacing (cm)",
+                             valid[0], valid[-1], 11.5 if freq5 == 1500 else 3.5, 0.5, key=f"spacing5_{freq5}")
+        st.caption("Available spacings depend on the call frequency. Pole diameter scales with spacing.")
         height5 = st.slider("Screen height (m)", 2.0, 4.0, 2.5, 0.25, key="height5")
         road5 = st.slider("Traffic noise at the forest edge, in the call's band (dB)", 35, 70, 50, key="road5")
-        density5 = st.slider("How thick is the forest?", 0.0, 1.0, 0.40, 0.05, key="density5")
+        density5 = st.slider("Forest density", 0.0, 1.0, 0.40, 0.05, key="density5")
         runs5 = st.slider("Simulations to average", 10, 60, 30, 10, key="runs5")
 
         if layout5 != "Evenly spaced":
@@ -696,7 +563,7 @@ with tab5:
     with col_output5:
         st.caption(f"Pole diameter: {spacing5 * 1.5 / 2.3:.1f} cm (kept in proportion to the spacing).")
         if through5 is None:
-            comparison.warning("This spacing puts the call outside the range the wave simulation covered, so there is no prediction. For 5000 Hz calls, try 3 to 5 cm.")
+            comparison.warning("The simulation data do not cover this frequency band.")
         else:
             res = {"without": [], "with": []}
             for k in range(runs5):
@@ -713,7 +580,7 @@ with tab5:
                 st.caption(f"Illustration, not to scale. Orange waves represent traffic noise. Green waves represent the same bird call in both scenes. "
                            f"Bars show predicted warning reach across {runs5} simulated flocks. The screen affects a narrow band of traffic noise.")
             c1, c2, c3 = st.columns(3)
-            c1.metric("Traffic drop at 50 m", f"{cut_mid:.1f} dB", help="Through the poles and over the top, combined")
+            c1.metric("Traffic reduction at 50 m", f"{cut_mid:.1f} dB", help="Through the poles and over the top, combined")
             c2.metric("Largest group", f"{after[0]:.0f}%", delta=f"{after[0] - before[0]:+.0f} points vs. no screen ({before[0]:.0f}%)")
             c3.metric("Warning reach", f"{after[1]:.0f}%", delta=f"{after[1] - before[1]:+.0f} points vs. no screen ({before[1]:.0f}%)")
 
@@ -721,7 +588,7 @@ with tab5:
                        "Warning reach counts birds informed within 30 steps. Traffic reduction applies only to the selected call band.")
         f_full = np.array(SCREEN_CURVES["freq_hz"]) * 2.3 / spacing5
         fig5, ax5 = plt.subplots(figsize=(7, 3.6))
-        ax5.plot(f_full, SCREEN_CURVES["cut_db"][curve5], label="Selected layout through poles")
+        ax5.plot(f_full, SCREEN_CURVES["cut_db"][curve5], label="Regular array" if layout5 == "Evenly spaced" else "Random array")
         if layout5 != "Evenly spaced" or rows5 == 4:
             other = "regular_4" if layout5 != "Evenly spaced" else "random_mean"
             ax5.plot(f_full, SCREEN_CURVES["cut_db"][other], ":", color="#bd7400",
@@ -730,14 +597,27 @@ with tab5:
         ax5.plot(f_full, cut_over_top(f_full, height5, 50.0), "--", color="gray", label="Limit: sound bending over the top")
         ax5.axvline(freq5, color="red", linewidth=1, label="Bird call")
         ax5.set_xlabel("Frequency (Hz)")
-        ax5.set_ylabel("Noise cut (dB)")
-        ax5.legend(fontsize=8)
+        ax5.set_ylabel("Attenuation (dB)")
+        ax5.legend(fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.23), ncol=2)
+        fig5.subplots_adjust(bottom=0.32)
         st.pyplot(fig5)
         plt.close(fig5)
-        st.caption("The shaded band marks the call frequencies. The 50 m estimate combines both sound paths. "
-                   "Sound passing over the top can limit the benefit.")
+        st.caption("The shaded band covers the call. The solid curve shows attenuation through the poles alone. The 50 m value includes sound bending over the top. "
+                   "This can limit the benefit.")
 
-    with st.expander("How could we test the prediction?"):
+    st.markdown("#### Research notes")
+    with st.expander("Numerical method"):
+        st.write("The Pioneer paper assumed a direct sound path. Here a wave simulation estimates transmission through the poles. "
+                 "The flock model accounts for sound bending over the top, then recalculates the signal-to-noise ratio at each bird.")
+        st.markdown(
+            "The finite-difference time-domain method updates air velocity and pressure on a grid at successive time steps. "
+            "A virtual microphone behind the array records the transmitted pulse. Comparing its spectrum with a no-screen run "
+            "gives the reduction in each frequency band. The app reads these precomputed curves and runs the flock model when you change the settings."
+        )
+        st.latex(r"f_{\mathrm{B}} \approx \frac{c}{2a}")
+        st.write("For head-on sound at 343 m/s, a centre spacing of 11.5 cm gives a first estimate of 1,490 Hz. "
+                 "The predicted attenuation depends on the full wave simulation. The spacing slider also scales cylinder diameter.")
+    with st.expander("Proposed experimental validation"):
         st.markdown(
             "At one-fifth scale, the 11.5 cm spacing becomes **2.3 cm** and the 1,500 Hz target becomes **7,500 Hz**. "
             "Keep the speaker and microphone fixed and repeat a frequency sweep with no screen, "
@@ -747,16 +627,15 @@ with tab5:
             "Whether wild birds respond as predicted would remain an open question."
         )
 
-    with st.expander("🔬 Show the science, and what this leaves out"):
+    with st.expander("Model assumptions and limitations"):
         st.markdown(
-            "**Through the poles:** a 2D wave simulation (`screen_wave_sim.py`) of rigid rods. Even "
-            "spacing *a* blocks a band near f = c / 2a. Scaling every length by 5 divides every "
-            "frequency by 5, so a small printed model can test a full-size screen.\n\n"
+            "**Through the poles.** The simulation assumes rigid cylinders, a repeating array extending indefinitely sideways "
+            "and a wave arriving head-on. The two-dimensional calculation omits the top edge. Real bamboo and gaps at the sides may change the result.\n\n"
             "**Over the top:** Maekawa's formula, 10 log10(3 + 20N), where N compares the extra path "
             "over the screen with the wavelength. The two paths are added as energy.\n\n"
             "**Into the paper's model:** the cut is subtracted from traffic noise before Eq. 7. The "
             "noise sliders here mean noise *in the call's own frequency band*, because the screen "
             "does not block all traffic noise.\n\n"
-            "**What it leaves out:** the screen is treated as endless, with sound arriving head-on. "
-            "There are no gaps, wind, or birds perched above it. The poles are perfectly rigid. Real bamboo and finite edges may change the result. The 6 dB threshold is still the paper's own uncalibrated value."
+            "**Bird response.** The model uses a 6 dB midpoint for hearing probability. Field measurements would be needed "
+            "to calibrate this assumption. The roadside simulation requires a link to work in both directions."
         )
