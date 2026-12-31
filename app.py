@@ -603,24 +603,70 @@ with tab4:
             "missing frequency pattern as a real null result rather than just low statistical power."
         )
 
+def screen_comparison(before, after, cut, frequency, rows, random_layout):
+    """Schematic geometry. Only the bars and printed numbers encode predictions."""
+    from matplotlib.patches import Arc, Circle, FancyBboxPatch, Polygon, Rectangle
+    fig, ax = plt.subplots(figsize=(11, 4.1), dpi=140)
+    fig.subplots_adjust(0, 0, 1, 1)
+    ax.set(xlim=(0, 110), ylim=(0, 41), aspect="equal")
+    ax.axis("off")
+    ink, muted, green, orange = "#163348", "#476277", "#007560", "#bf501f"
+    def label(x,y,s,size=10,color=ink,weight="normal",ha="left"):
+        ax.text(x,y,s,fontsize=size,color=color,weight=weight,va="center",ha=ha)
+    label(3,37.6,"TRAFFIC",9,muted,"bold")
+    label(25,37.6,"SOUND PATH",9,muted,"bold")
+    label(52,37.6,"BIRD CALL",9,muted,"bold")
+    label(72,37.6,"SHARE OF FLOCK WARNED",9,muted,"bold")
+    for screened, y, percent in [(False,27.8,before),(True,12.8,after)]:
+        tone = green if screened else muted
+        ax.add_patch(FancyBboxPatch((1.5,y-6.8),107,13.6,boxstyle="round,pad=0,rounding_size=1.3",
+                                    fc="#edf7f3" if screened else "#f2f5f8",ec="none"))
+        ax.add_patch(Rectangle((3,y-2),10,2.6,color=ink))
+        ax.add_patch(Polygon([(4,y+.6),(6,y+2.6),(10,y+2.6),(12,y+.6)],color=ink))
+        ax.add_patch(Polygon([(5.5,y+.6),(6.5,y+2),(9.5,y+2),(10.9,y+.6)],color="#b1d6dd"))
+        for x in (5,11):
+            ax.add_patch(Circle((x,y-2),1.15,color=ink))
+            ax.add_patch(Circle((x,y-2),.5,color="white"))
+        for x in (15,18,21,24):
+            ax.add_patch(Arc((x-7,y),14,14,theta1=-31,theta2=31,color=orange,lw=1.9))
+        if screened:
+            rng = np.random.default_rng(21)
+            for x in np.linspace(28,35,4 if random_layout else rows):
+                for dy in (-3,-1,1,3):
+                    j,k = rng.uniform(-.45,.45,2) if random_layout else (0,0)
+                    ax.add_patch(Circle((x+j,y+dy+k),.56,fc="#91c8a5",ec=green,lw=.9))
+        for x in ([39,42,45,48] if screened else range(27,49,3)):
+            ax.add_patch(Arc((x-7,y),14,14,theta1=-31,theta2=31,color=orange,lw=1.9,
+                             alpha=float(np.clip(10**(-cut/20),.16,1)) if screened else 1))
+        for x,sign in [(54,1),(65,-1)]:
+            ax.add_patch(Circle((x,y),1.5,color=ink))
+            ax.add_patch(Circle((x+sign,y+1.25),.94,color=ink))
+            ax.add_patch(Circle((x+sign*1.2,y+1.5),.16,color="white"))
+            ax.add_patch(Polygon([(x+sign*1.8,y+1.5),(x+sign*2.6,y+1.1),(x+sign*1.8,y+.9)],color=orange))
+            ax.add_patch(Polygon([(x,y),(x-sign*3,y+.1),(x-sign,y-1)],color=ink))
+        for r in (1,1.9,2.8):
+            ax.add_patch(Arc((57,y+1),2*r,2*r,theta1=-42,theta2=42,lw=1.5,color=green))
+        name = ("Random poles" if random_layout else "Sonic crystal") if screened else "No screen"
+        label(72,y+2.1,name,11,ink,"bold")
+        label(106,y+2.1,f"{percent:.0f}%",14,tone,"bold","right")
+        for width,c in [(34,"#d5e1e5"),(.34*percent,tone)]:
+            ax.add_patch(Rectangle((72,y-2.8),width,1.65,fc=c))
+    label(2,3,f"Traffic noise at 50 m in the {frequency:,} Hz band",10,muted)
+    label(107,3,f"{abs(cut):.1f} dB " + ("lower" if cut>=0 else "higher") + " with poles",11,ink,"bold","right")
+    return fig
+
+
 # ---- Tab 5: quiet screen (extension of the paper) ----
 with tab5:
     st.subheader("Quiet Screen · Modeling wave scattering")
     st.caption("Computational physics study · Simulated predictions · Physical validation proposed")
-    st.markdown(
-        "In my Pioneer paper, I assumed sound traveled along a direct path. "
-        "What happens to the flock’s communication network when an array of cylinders scatters traffic noise?"
-    )
-    st.markdown(
-        "**Wave model.** A two-dimensional simulation tracks a pressure wave as it passes through rows of rigid cylinders. "
-        "At certain frequencies, reflections from successive rows reinforce one another. "
-        "The proposed bamboo screen uses this effect, called Bragg reflection, to reduce noise in the frequency band of a bird’s call."
-    )
-    st.markdown(
-        "**Flock model.** The app combines the simulated transmission through the array with an estimate of sound bending over the top. "
-        "It then recalculates the signal-to-noise ratio at each bird and tracks how far an alarm spreads through the same flock."
-    )
+    st.markdown("**Can a bird’s warning travel farther if the road sounds quieter?** "
+                "A sonic crystal is a repeating pattern of poles. At certain frequencies, sound waves reflected by "
+                "successive rows reinforce each other. Less traffic noise reaches the birds, so their calls can be easier to hear.")
+    comparison = st.container()
     with st.expander("How the wave simulation works"):
+        st.write("The Pioneer paper assumed a direct sound path. Here a wave simulation estimates transmission through the poles. "
+                 "The flock model accounts for sound bending over the top, then recalculates the signal-to-noise ratio at each bird.")
         st.markdown(
             "The finite-difference time-domain method updates air velocity and pressure on a grid at successive time steps. "
             "A virtual microphone behind the array records the transmitted pulse. Comparing its spectrum with a no-screen run "
@@ -650,7 +696,7 @@ with tab5:
     with col_output5:
         st.caption(f"Pole diameter: {spacing5 * 1.5 / 2.3:.1f} cm (kept in proportion to the spacing).")
         if through5 is None:
-            st.warning("This spacing puts the call outside the range the wave simulation covered, so there is no prediction. For 5000 Hz calls, try 3 to 5 cm.")
+            comparison.warning("This spacing puts the call outside the range the wave simulation covered, so there is no prediction. For 5000 Hz calls, try 3 to 5 cm.")
         else:
             res = {"without": [], "with": []}
             for k in range(runs5):
@@ -660,6 +706,12 @@ with tab5:
                     res[label].append((largest_connected_component_fraction(g5), alarm_coverage_avg(g5, prob5, rng5)))
             before, after = (100 * np.mean(res[k], axis=0) for k in ("without", "with"))
             cut_mid = total_cut(through5, cut_over_top(freq5, height5, 50.0))
+            with comparison:
+                figure = screen_comparison(before[1], after[1], cut_mid, freq5, rows5, layout5 != "Evenly spaced")
+                st.pyplot(figure)
+                plt.close(figure)
+                st.caption(f"Illustration, not to scale. Orange waves represent traffic noise. Green waves represent the same bird call in both scenes. "
+                           f"Bars show predicted warning reach across {runs5} simulated flocks. The screen affects a narrow band of traffic noise.")
             c1, c2, c3 = st.columns(3)
             c1.metric("Traffic drop at 50 m", f"{cut_mid:.1f} dB", help="Through the poles and over the top, combined")
             c2.metric("Largest group", f"{after[0]:.0f}%", delta=f"{after[0] - before[0]:+.0f} points vs. no screen ({before[0]:.0f}%)")
