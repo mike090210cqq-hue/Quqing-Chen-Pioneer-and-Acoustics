@@ -91,6 +91,14 @@ If the SoundScape recordings/analysis are ever updated, regenerate the
 images from `Research/SoundScape/` and re-copy the relevant PNGs into
 `soundscape_assets/` here before redeploying.
 
+## Tab 5 - Quiet screen (added 2026-12-24, local draft)
+
+A design prediction, not a measurement and not part of the paper. Tests whether
+rows of evenly spaced poles beside a road could bring traffic noise back below
+the flock's tipping point. `screen_wave_sim.py` writes `screen_curves.json`
+(about 20 s); the app only reads the JSON, so **push both with `app.py`**. On a
+grid twice as fine, the 4-row result changes by up to about 3 dB.
+
 ## Running it
 
 ```

@@ -5,13 +5,11 @@ Interactive companion to: "Acoustic Information Flow and Critical Transitions
 in Ecological Communication Networks" (Mike Chen, Pioneer Research Program,
 supervised by Prof. Andy Haas, July 2026).
 
-Every equation and constant below is taken directly from that paper (Sections
-2-4 and Table 3.1) -- nothing here is invented. This app doesn't replace the
-original simulation code; it's a from-scratch reimplementation of the same
-published equations for the purpose of an interactive front-end, so it should
-be validated against the original before being described publicly as
-equivalent (see README).
+The first three tabs adapt the Pioneer paper. SoundScape and Quiet Screen extend it.
 """
+
+import json
+from pathlib import Path
 
 import numpy as np
 import networkx as nx
@@ -178,6 +176,66 @@ def alarm_coverage_avg(g, prob_matrix, rng, n_runs=10, max_steps=30):
 
 
 # ---------------------------------------------------------------------------
+# Quiet screen (Tab 5) -- an extension, NOT part of the paper
+# ---------------------------------------------------------------------------
+
+C_SOUND = 343.0        # m/s
+MODEL_SPACING = 0.023  # m, rod spacing in screen_wave_sim.py
+ROAD_OFFSET = 10.0     # m, road centreline to habitat edge
+ROAD_HEIGHT = 0.5      # m, assumed height of the traffic noise source
+SCREEN_CURVES = json.loads((Path(__file__).parent / "screen_curves.json").read_text())
+
+
+def cut_through(freq_hz, spacing_m, curve):
+    """
+    dB blocked by the rods in a 1/3-octave band around freq_hz, from the
+    pre-computed wave simulation scaled to this spacing. None if the band falls
+    outside the simulated range.
+    """
+    f = np.array(SCREEN_CURVES["freq_hz"]) * MODEL_SPACING / spacing_m
+    band = np.linspace(freq_hz * 2 ** (-1 / 6), freq_hz * 2 ** (1 / 6), 25)
+    if band[0] < f[0] or band[-1] > f[-1]:
+        return None
+    cut = np.interp(band, f, SCREEN_CURVES["cut_db"][curve])
+    return float(-10 * np.log10(np.mean(10 ** (-cut / 10))))
+
+
+def cut_over_top(freq_hz, height_m, x):
+    """Maekawa's barrier formula: dB lost by sound bending over the top."""
+    to_top = np.hypot(ROAD_OFFSET, height_m - ROAD_HEIGHT)
+    from_top = np.hypot(x, height_m - H_M)
+    direct = np.hypot(ROAD_OFFSET + x, H_M - ROAD_HEIGHT)
+    n = 2 * (to_top + from_top - direct) * freq_hz / C_SOUND
+    return 10 * np.log10(3 + 20 * n)
+
+
+def total_cut(through, over):
+    """Energy sum of the two paths: through the rods and over the top."""
+    return -10 * np.log10(10 ** (-through / 10) + 10 ** (-over / 10))
+
+
+def roadside_network(n_birds, freq_hz, density, n_bg, road_db, through, height_m, rng):
+    """
+    Same Eq. 1-9 chain, but traffic noise now depends on where the listener is:
+    a road (line source, -3 dB per doubling of distance) runs along x = 0.
+    through=None means no screen.
+    """
+    pos = rng.uniform(0, HABITAT_SIZE, size=(n_birds, 2))
+    dist = np.linalg.norm(pos[:, None, :] - pos[None, :, :], axis=-1)
+    np.fill_diagonal(dist, np.inf)
+    rl = received_level(75, dist, freq_hz, sample_lad_field(n_birds, density, rng))
+    traffic = road_db - 10 * np.log10((pos[:, 0] + ROAD_OFFSET) / ROAD_OFFSET)
+    if through is not None:
+        traffic = traffic - total_cut(through, cut_over_top(freq_hz, height_m, pos[:, 0]))
+    prob = communication_probability(snr(rl, effective_noise(n_bg, traffic)[None, :]))
+    two_way = np.minimum(prob, prob.T)  # linked only if each bird can hear the other
+    g = nx.Graph()
+    g.add_nodes_from(range(n_birds))
+    g.add_edges_from((i, j) for i in range(n_birds) for j in range(i + 1, n_birds) if two_way[i, j] >= 0.5)
+    return g, pos, prob
+
+
+# ---------------------------------------------------------------------------
 # Streamlit UI
 # ---------------------------------------------------------------------------
 
@@ -256,21 +314,21 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-st.title("Mike Chen - Acoustic Information Flow and Critical Transitions in Ecological Communication Networks Visualization")
+st.title("Computational physics of acoustic communication")
+st.caption("Mike Chen · Interactive companion to Acoustic Information Flow and Critical Transitions in Ecological Communication Networks")
 st.markdown(
-    "Birds warn each other about predators by calling out. But traffic noise, construction, "
-    "and thick forest can drown those calls out. **This tool lets you turn the dials yourself: "
-    "how loud, how noisy, how dense the forest, and watch the point where a flock stops being "
-    "able to warn each other in time.**\n\n"
-    "It's built directly from a real physics research paper (citations, equations, and all, see "
-    "the expandable \"Show the science\" sections below each panel), just made playable."
+    "How does a change in sound level turn into a sudden loss of communication across a flock? "
+    "My Pioneer model connects the physics of sound propagation to the probability that one bird hears another. "
+    "Explore a single call, follow a warning through the flock, or find the noise level where the network breaks apart."
+)
+st.markdown(
+    "**SoundScape** applies the model to Shanghainese speech in recorded city noise. "
+    "**Quiet Screen** adds a wave simulation to ask whether scattering traffic noise could help a warning spread."
 )
 
-tab1, tab2, tab3, tab4 = st.tabs([
-    "🔊 Can two birds hear each other?",
-    "🌳 Does a warning spread through the flock?",
-    "📉 When does the flock lose contact?",
-    "🗣️ Does city noise drown out my own dialect?",
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
+    "🔊 Two birds", "🌳 Flock warnings", "📉 Tipping point",
+    "🗣️ SoundScape", "🎋 Quiet Screen",
 ])
 
 # ---- Tab 1: single-link calculator (Eq. 1-9) ----
@@ -360,14 +418,14 @@ with tab2:
         st.markdown(plain_lcc_sentence(lcc, g.number_of_edges()))
         c1, c2, c3 = st.columns(3)
         c1.metric("Working call-connections", g.number_of_edges())
-        c2.metric("% of flock connected", f"{int(round(lcc*100))}%")
+        c2.metric("Largest group", f"{int(round(lcc*100))}%")
 
         coverage = None
         history = None
         if run_button:
             rng3 = np.random.default_rng(int(seed) + 1)
             coverage, history = run_alarm_propagation(g, prob_matrix, rng3)
-            c3.metric("% warned in time", f"{int(round(coverage*100))}%")
+            c3.metric("Warning reach", f"{int(round(coverage*100))}%")
 
         if history:
             st.markdown(plain_coverage_sentence(coverage))
@@ -545,11 +603,115 @@ with tab4:
             "missing frequency pattern as a real null result rather than just low statistical power."
         )
 
+# ---- Tab 5: quiet screen (extension of the paper) ----
+with tab5:
+    st.subheader("Quiet Screen · Modeling wave scattering")
+    st.caption("Computational physics study · Simulated predictions · Physical validation proposed")
+    st.markdown(
+        "In my Pioneer paper, I assumed sound traveled along a direct path. "
+        "What happens to the flock’s communication network when an array of cylinders scatters traffic noise?"
+    )
+    st.markdown(
+        "**Wave model.** A two-dimensional simulation tracks a pressure wave as it passes through rows of rigid cylinders. "
+        "At certain frequencies, reflections from successive rows reinforce one another. "
+        "The proposed bamboo screen uses this effect, called Bragg reflection, to reduce noise in the frequency band of a bird’s call."
+    )
+    st.markdown(
+        "**Flock model.** The app combines the simulated transmission through the array with an estimate of sound bending over the top. "
+        "It then recalculates the signal-to-noise ratio at each bird and tracks how far an alarm spreads through the same flock."
+    )
+    with st.expander("How the wave simulation works"):
+        st.markdown(
+            "The finite-difference time-domain method updates air velocity and pressure on a grid at successive time steps. "
+            "A virtual microphone behind the array records the transmitted pulse. Comparing its spectrum with a no-screen run "
+            "gives the reduction in each frequency band. The app reads these precomputed curves and runs the flock model when you change the settings."
+        )
+        st.latex(r"f_{\mathrm{B}} \approx \frac{c}{2a}")
+        st.write("For head-on sound at 343 m/s, a centre spacing of 11.5 cm gives a first estimate of 1,490 Hz. "
+                 "The predicted attenuation depends on the full wave simulation. The spacing slider also scales cylinder diameter.")
+    st.info("Try four rows at 11.5 cm and a 1,500 Hz call. Switch to the random layout. "
+            "How much does the pattern change the share of birds reached by a warning?")
+    col_controls5, col_output5 = st.columns([1, 2])
+    with col_controls5:
+        freq5 = st.radio("Pitch of the call to protect", [1500, 5000], format_func=lambda f: "Lower-pitched (1500 Hz)" if f == 1500 else "Higher-pitched (5000 Hz)", key="freq5")
+        layout5 = st.radio("Pole layout", ["Evenly spaced", "Random (comparison)"], key="layout5")
+        rows5 = st.select_slider("Rows of poles", [2, 3, 4, 6], value=4, key="rows5", disabled=layout5 != "Evenly spaced")
+        spacing5 = st.slider("Pole spacing, centre to centre (cm)", 2.5, 20.0, 11.5, 0.5, key="spacing5")
+        height5 = st.slider("Screen height (m)", 2.0, 4.0, 2.5, 0.25, key="height5")
+        road5 = st.slider("Traffic noise at the forest edge, in the call's band (dB)", 35, 70, 50, key="road5")
+        density5 = st.slider("How thick is the forest?", 0.0, 1.0, 0.40, 0.05, key="density5")
+        runs5 = st.slider("Simulations to average", 10, 60, 30, 10, key="runs5")
+
+        if layout5 != "Evenly spaced":
+            st.caption("Random layouts use the equivalent of four rows. Spacing sets the scale. The curve averages three layouts in dB.")
+    curve5 = f"regular_{rows5}" if layout5 == "Evenly spaced" else "random_mean"
+    through5 = cut_through(freq5, spacing5 / 100, curve5)
+
+    with col_output5:
+        st.caption(f"Pole diameter: {spacing5 * 1.5 / 2.3:.1f} cm (kept in proportion to the spacing).")
+        if through5 is None:
+            st.warning("This spacing puts the call outside the range the wave simulation covered, so there is no prediction. For 5000 Hz calls, try 3 to 5 cm.")
+        else:
+            res = {"without": [], "with": []}
+            for k in range(runs5):
+                for label, thr in (("without", None), ("with", through5)):
+                    rng5 = np.random.default_rng(5000 + k)  # same birds with and without
+                    g5, _, prob5 = roadside_network(40, freq5, density5, 30, road5, thr, height5, rng5)
+                    res[label].append((largest_connected_component_fraction(g5), alarm_coverage_avg(g5, prob5, rng5)))
+            before, after = (100 * np.mean(res[k], axis=0) for k in ("without", "with"))
+            cut_mid = total_cut(through5, cut_over_top(freq5, height5, 50.0))
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Traffic drop at 50 m", f"{cut_mid:.1f} dB", help="Through the poles and over the top, combined")
+            c2.metric("Largest group", f"{after[0]:.0f}%", delta=f"{after[0] - before[0]:+.0f} points vs. no screen ({before[0]:.0f}%)")
+            c3.metric("Warning reach", f"{after[1]:.0f}%", delta=f"{after[1] - before[1]:+.0f} points vs. no screen ({before[1]:.0f}%)")
+
+            st.caption(f"Means across {runs5} simulated flocks of 40 birds. Largest group counts birds connected by two-way links. "
+                       "Warning reach counts birds informed within 30 steps. Traffic reduction applies only to the selected call band.")
+        f_full = np.array(SCREEN_CURVES["freq_hz"]) * 2.3 / spacing5
+        fig5, ax5 = plt.subplots(figsize=(7, 3.6))
+        ax5.plot(f_full, SCREEN_CURVES["cut_db"][curve5], label="Selected layout through poles")
+        if layout5 != "Evenly spaced" or rows5 == 4:
+            other = "regular_4" if layout5 != "Evenly spaced" else "random_mean"
+            ax5.plot(f_full, SCREEN_CURVES["cut_db"][other], ":", color="#bd7400",
+                     label="Regular, four rows" if other == "regular_4" else "Random, four-row equivalent")
+        ax5.axvspan(freq5 * 2**(-1/6), freq5 * 2**(1/6), color="red", alpha=0.07)
+        ax5.plot(f_full, cut_over_top(f_full, height5, 50.0), "--", color="gray", label="Limit: sound bending over the top")
+        ax5.axvline(freq5, color="red", linewidth=1, label="Bird call")
+        ax5.set_xlabel("Frequency (Hz)")
+        ax5.set_ylabel("Noise cut (dB)")
+        ax5.legend(fontsize=8)
+        st.pyplot(fig5)
+        plt.close(fig5)
+        st.caption("The shaded band marks the call frequencies. The 50 m estimate combines both sound paths. "
+                   "Sound passing over the top can limit the benefit.")
+
+    with st.expander("How could we test the prediction?"):
+        st.markdown(
+            "At one-fifth scale, the 11.5 cm spacing becomes **2.3 cm** and the 1,500 Hz target becomes **7,500 Hz**. "
+            "Keep the speaker and microphone fixed and repeat a frequency sweep with no screen, "
+            "four regular rows and the same number of randomly arranged rods.\n\n"
+            "Compare the frequency and depth of the measured dip in transmitted sound with the simulation. "
+            "Use the measured band reduction to rerun the flock model. This would test the acoustics of a scale model. "
+            "Whether wild birds respond as predicted would remain an open question."
+        )
+
+    with st.expander("🔬 Show the science, and what this leaves out"):
+        st.markdown(
+            "**Through the poles:** a 2D wave simulation (`screen_wave_sim.py`) of rigid rods. Even "
+            "spacing *a* blocks a band near f = c / 2a. Scaling every length by 5 divides every "
+            "frequency by 5, so a small printed model can test a full-size screen.\n\n"
+            "**Over the top:** Maekawa's formula, 10 log10(3 + 20N), where N compares the extra path "
+            "over the screen with the wavelength. The two paths are added as energy.\n\n"
+            "**Into the paper's model:** the cut is subtracted from traffic noise before Eq. 7. The "
+            "noise sliders here mean noise *in the call's own frequency band*, because the screen "
+            "does not block all traffic noise.\n\n"
+            "**What it leaves out:** the screen is treated as endless, with sound arriving head-on. "
+            "There are no gaps, wind, or birds perched above it. The poles are perfectly rigid. Real bamboo and finite edges may change the result. The 6 dB threshold is still the paper's own uncalibrated value."
+        )
+
 st.divider()
 st.caption(
-    "Built with AI-assisted development tools for the interface; the "
-    "underlying model, equations, and all parameter choices come directly "
-    "from the original Pioneer paper. SoundScape's real-recording analysis (Tab 4) reuses the "
-    "same SNR/logistic framework (Eq. 6-9) on measured Shanghainese audio. See the paper for full "
-    "methodology, citations, and limitations (Sec 6.4)."
+    "Built with AI assistance. Tabs 1–3 adapt the Pioneer equations with simplified vegetation. "
+    "SoundScape uses recorded audio. Quiet Screen adds a roadside noise model and simulated scattering. "
+    "Neither extension is a finding of the original paper."
 )
