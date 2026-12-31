@@ -760,10 +760,3 @@ with tab5:
             "**What it leaves out:** the screen is treated as endless, with sound arriving head-on. "
             "There are no gaps, wind, or birds perched above it. The poles are perfectly rigid. Real bamboo and finite edges may change the result. The 6 dB threshold is still the paper's own uncalibrated value."
         )
-
-st.divider()
-st.caption(
-    "Built with AI assistance. Tabs 1–3 adapt the Pioneer equations with simplified vegetation. "
-    "SoundScape uses recorded audio. Quiet Screen adds a roadside noise model and simulated scattering. "
-    "Neither extension is a finding of the original paper."
-)
